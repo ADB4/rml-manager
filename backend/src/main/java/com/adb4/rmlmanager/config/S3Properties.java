@@ -35,9 +35,12 @@ public class S3Properties {
     private String bucket = "rml-assets";
 
     /**
-     * Default expiration for presigned GET URLs.
+     * Default expiration for presigned GET URLs, including the download URLs
+     * issued by the geometry and texture map download endpoints. Kept to minutes:
+     * a URL only has to be valid when the client starts the transfer, and a short
+     * window limits how long a leaked link stays usable.
      */
-    private Duration presignedUrlExpiration = Duration.ofHours(1);
+    private Duration presignedUrlExpiration = Duration.ofMinutes(15);
 
     /**
      * Optional static access key.  When both {@code accessKey} and

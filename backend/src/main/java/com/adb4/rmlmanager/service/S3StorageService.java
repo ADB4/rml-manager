@@ -3,14 +3,17 @@ package com.adb4.rmlmanager.service;
 import com.adb4.rmlmanager.config.S3Properties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.*;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 @Service
@@ -58,6 +61,30 @@ public class S3StorageService implements StorageService {
                 .getObjectRequest(getRequest)
                 .build();
         return s3Presigner.presignGetObject(presignRequest).url().toString();
+    }
+
+    @Override
+    public PresignedUrl presignedDownloadUrl(String key, String downloadFileName) {
+        // ContentDisposition handles quoting and the RFC 5987 filename* form, so
+        // names with spaces, quotes, or non-ASCII characters survive intact.
+        String contentDisposition = ContentDisposition.attachment()
+                .filename(downloadFileName, StandardCharsets.UTF_8)
+                .build()
+                .toString();
+
+        GetObjectRequest getRequest = GetObjectRequest.builder()
+                .bucket(properties.getBucket())
+                .key(key)
+                .responseContentDisposition(contentDisposition)
+                .build();
+
+        GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                .signatureDuration(properties.getPresignedUrlExpiration())
+                .getObjectRequest(getRequest)
+                .build();
+
+        PresignedGetObjectRequest presigned = s3Presigner.presignGetObject(presignRequest);
+        return new PresignedUrl(presigned.url().toString(), presigned.expiration());
     }
 
     @Override

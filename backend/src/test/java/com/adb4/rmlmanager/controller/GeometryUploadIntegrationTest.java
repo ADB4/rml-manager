@@ -30,6 +30,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
+import org.springframework.http.ContentDisposition;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -56,6 +57,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.UUID;
@@ -64,6 +67,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -105,13 +109,16 @@ class GeometryUploadIntegrationTest {
 
     @DynamicPropertySource
     static void s3Endpoint(DynamicPropertyRegistry registry) {
-        registry.add("storage.s3.endpoint",
-                () -> "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000));
+        registry.add("storage.s3.endpoint", GeometryUploadIntegrationTest::minioEndpoint);
+    }
+
+    private static String minioEndpoint() {
+        return "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000);
     }
 
     @BeforeAll
     static void createBucket() {
-        String endpoint = "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000);
+        String endpoint = minioEndpoint();
         try (S3Client client = S3Client.builder()
                 .region(Region.US_EAST_1)
                 .endpointOverride(URI.create(endpoint))
@@ -376,6 +383,61 @@ class GeometryUploadIntegrationTest {
 
         assertFalse(storageService.exists("geometry/" + asset.getCode() + "/lod0/v1/chair.glb"));
         assertTrue(geometryRepository.findByLodIdOrderByVersionDesc(lod.getId()).isEmpty());
+    }
+
+    // ---- GET /api/geometries/{id}/download (KAN-23) ----
+
+    /**
+     * A superseded version stays downloadable by its own id. The presigned URL
+     * is fetched from MinIO without credentials, which proves the presigner
+     * honours the endpoint override, and the store must serve the v1 bytes as
+     * an attachment carrying the original file name.
+     */
+    @Test
+    void downloadsNonLatestVersionByIdWithOriginalFileName() throws Exception {
+        byte[] v1 = "glb-bytes-v1".getBytes(StandardCharsets.UTF_8);
+        String id1 = uploadBaked("chair.glb", v1);
+        uploadBaked("chair.glb", "glb-bytes-v2".getBytes(StandardCharsets.UTF_8));
+
+        MvcResult result = mockMvc.perform(get("/api/geometries/{id}/download", id1)
+                        .with(user(principal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileName").value("chair.glb"))
+                .andReturn();
+        String body = result.getResponse().getContentAsString();
+        String url = JsonPath.read(body, "$.url");
+        Instant expiresAt = Instant.parse(JsonPath.read(body, "$.expiresAt"));
+
+        assertTrue(url.startsWith(minioEndpoint() + "/" + BUCKET + "/"), "URL must target the MinIO endpoint: " + url);
+        assertTrue(expiresAt.isAfter(Instant.now()));
+        assertTrue(expiresAt.isBefore(Instant.now().plus(Duration.ofMinutes(16))), "default TTL is minutes, not hours");
+
+        HttpResponse<byte[]> download = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+
+        assertEquals(200, download.statusCode());
+        assertArrayEquals(v1, download.body());
+        ContentDisposition disposition = ContentDisposition.parse(
+                download.headers().firstValue("Content-Disposition").orElseThrow());
+        assertTrue(disposition.isAttachment());
+        assertEquals("chair.glb", disposition.getFilename());
+    }
+
+    @Test
+    void downloadOfUnknownGeometryReturns404() throws Exception {
+        mockMvc.perform(get("/api/geometries/{id}/download", UUID.randomUUID())
+                        .with(user(principal)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource Not Found"));
+    }
+
+    @Test
+    void unauthenticatedDownloadReturns401() throws Exception {
+        String id = uploadBaked("chair.glb", "glb-bytes".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(get("/api/geometries/{id}/download", id))
+                .andExpect(status().isUnauthorized());
     }
 
     private String uploadBaked(String fileName, byte[] content) throws Exception {

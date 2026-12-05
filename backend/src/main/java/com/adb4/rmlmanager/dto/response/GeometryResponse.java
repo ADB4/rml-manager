@@ -8,7 +8,7 @@ import java.util.UUID;
 /**
  * API view of a stored geometry file. Internal storage coordinates
  * ({@code s3Key}, {@code s3Bucket}) are deliberately omitted; the download URL
- * is issued separately by the presigned-download endpoint (KAN-23).
+ * is issued separately by {@code GET /api/geometries/{id}/download}.
  * {@code meshPartId} is {@code null} for whole-asset (baked) geometry.
  */
 public record GeometryResponse(

@@ -1,6 +1,7 @@
 package com.adb4.rmlmanager.service;
 
 import com.adb4.rmlmanager.config.UploadProperties;
+import com.adb4.rmlmanager.dto.response.DownloadUrlResponse;
 import com.adb4.rmlmanager.dto.response.GeometryResponse;
 import com.adb4.rmlmanager.entity.Geometry;
 import com.adb4.rmlmanager.entity.Lod;
@@ -130,6 +131,22 @@ public class GeometryService {
         log.info("Stored geometry {} (lod={}, meshPart={}, type={}, v{}) at key {}",
                 saved.getId(), lod.getId(), meshPartId, fileType, nextVersion, key);
         return geometryMapper.toResponse(saved);
+    }
+
+    /**
+     * Issues a presigned download URL for one geometry version. Any version can
+     * be downloaded by its id, not only the latest: each version has its own
+     * immutable object key (see {@link #buildKey}).
+     *
+     * @param geometryId geometry version to download
+     * @return the presigned URL, the original file name, and the URL's expiry
+     */
+    public DownloadUrlResponse presignDownload(UUID geometryId) {
+        Geometry geometry = geometryRepository.findById(geometryId)
+                .orElseThrow(() -> new ResourceNotFoundException("Geometry", "id", geometryId));
+
+        PresignedUrl presigned = storageService.presignedDownloadUrl(geometry.getS3Key(), geometry.getFileName());
+        return new DownloadUrlResponse(presigned.url(), geometry.getFileName(), presigned.expiresAt());
     }
 
     private Lod resolveLod(UUID lodId) {

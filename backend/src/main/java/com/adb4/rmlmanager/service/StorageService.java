@@ -34,6 +34,19 @@ public interface StorageService {
     String presignedGetUrl(String key, Duration expiration);
 
     /**
+     * Presigns a GET for a browser download, valid for the configured
+     * {@code storage.s3.presigned-url-expiration}. The signed request carries a
+     * {@code response-content-disposition} override, so the store serves the
+     * object as an attachment named {@code downloadFileName} regardless of the
+     * last segment of its key.
+     *
+     * @param key              object key (see prefix conventions above)
+     * @param downloadFileName file name the client should save the object as
+     * @return the URL and the instant it expires
+     */
+    PresignedUrl presignedDownloadUrl(String key, String downloadFileName);
+
+    /**
      * checks whether object at key exists
      */
     boolean exists(String key);

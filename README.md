@@ -64,7 +64,7 @@ Object storage is configured under `storage.s3`:
 | `storage.s3.endpoint`                | `http://localhost:9000`  | Endpoint override for MinIO or other S3-compatible stores. Remove for production AWS S3. |
 | `storage.s3.path-style-access`       | `true`                   | Required for MinIO. Set to `false` for AWS S3. |
 | `storage.s3.bucket`                  | `rml-assets`             | Bucket name.                             |
-| `storage.s3.presigned-url-expiration`| `PT1H`                   | Duration for presigned GET URLs.         |
+| `storage.s3.presigned-url-expiration`| `PT15M`                  | Duration for presigned GET URLs, including download links. |
 | `storage.s3.access-key`              | `minioadmin`             | Static access key (local dev only).      |
 | `storage.s3.secret-key`              | `minioadmin`             | Static secret key (local dev only).      |
 

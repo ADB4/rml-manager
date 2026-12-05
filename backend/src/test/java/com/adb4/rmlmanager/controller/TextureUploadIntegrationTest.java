@@ -33,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -58,6 +59,9 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -69,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -103,13 +108,16 @@ class TextureUploadIntegrationTest {
 
     @DynamicPropertySource
     static void s3Endpoint(DynamicPropertyRegistry registry) {
-        registry.add("storage.s3.endpoint",
-                () -> "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000));
+        registry.add("storage.s3.endpoint", TextureUploadIntegrationTest::minioEndpoint);
+    }
+
+    private static String minioEndpoint() {
+        return "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000);
     }
 
     @BeforeAll
     static void createBucket() {
-        String endpoint = "http://" + MINIO.getHost() + ":" + MINIO.getMappedPort(9000);
+        String endpoint = minioEndpoint();
         try (S3Client client = S3Client.builder()
                 .region(Region.US_EAST_1)
                 .endpointOverride(URI.create(endpoint))
@@ -441,6 +449,49 @@ class TextureUploadIntegrationTest {
                         .param("type", "ALBEDO")
                         .with(csrf()))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ---- GET /api/texture-maps/{id}/download (KAN-23) ----
+
+    /**
+     * The presigned URL is fetched from MinIO without credentials, which proves
+     * the presigner honours the endpoint override. The store must serve the
+     * uploaded bytes as an attachment named after the original file, not the
+     * checksum-prefixed object key.
+     */
+    @Test
+    void downloadReturnsStoredContentWithOriginalFileName() throws Exception {
+        byte[] content = pngBytes(2, 2);
+        UUID setId = createSet("{}");
+        String mapId = uploadMap(setId, "ALBEDO", pngFile("albedo.png", content));
+
+        MvcResult result = mockMvc.perform(get("/api/texture-maps/{id}/download", mapId)
+                        .with(user(principal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileName").value("albedo.png"))
+                .andExpect(jsonPath("$.expiresAt").exists())
+                .andReturn();
+        String url = JsonPath.read(result.getResponse().getContentAsString(), "$.url");
+        assertTrue(url.startsWith(minioEndpoint() + "/" + BUCKET + "/"), "URL must target the MinIO endpoint: " + url);
+
+        HttpResponse<byte[]> download = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+
+        assertEquals(200, download.statusCode());
+        assertArrayEquals(content, download.body());
+        ContentDisposition disposition = ContentDisposition.parse(
+                download.headers().firstValue("Content-Disposition").orElseThrow());
+        assertTrue(disposition.isAttachment());
+        assertEquals("albedo.png", disposition.getFilename());
+    }
+
+    @Test
+    void downloadOfUnknownTextureMapReturns404() throws Exception {
+        mockMvc.perform(get("/api/texture-maps/{id}/download", UUID.randomUUID())
+                        .with(user(principal)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource Not Found"));
     }
 
     // ---- map removal ----

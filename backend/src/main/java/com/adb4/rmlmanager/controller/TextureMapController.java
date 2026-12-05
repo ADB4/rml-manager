@@ -46,8 +46,8 @@ public class TextureMapController {
 
         TextureMapResponse response = textureMapService.upload(textureSetId, type, file);
 
-        // Canonical resource URI. The matching GET (presigned download) is
-        // future work; the Location contract is stable regardless.
+        // Canonical resource URI. The presigned download is served from
+        // {location}/download by DownloadController.
         URI location = ucb.path("/api/texture-maps/{id}")
                 .buildAndExpand(response.id())
                 .toUri();

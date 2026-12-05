@@ -1,6 +1,7 @@
 package com.adb4.rmlmanager.service;
 
 import com.adb4.rmlmanager.config.UploadProperties;
+import com.adb4.rmlmanager.dto.response.DownloadUrlResponse;
 import com.adb4.rmlmanager.dto.response.TextureMapResponse;
 import com.adb4.rmlmanager.entity.TextureMap;
 import com.adb4.rmlmanager.entity.TextureSet;
@@ -129,6 +130,22 @@ public class TextureMapService {
                 .orElseThrow(() -> new ResourceNotFoundException("TextureMap", "id", textureMapId));
         // join row deleted by dirty checking at flush; the map row and object stay
         textureSet.getTextureMaps().remove(textureMap);
+    }
+
+    /**
+     * Issues a presigned download URL for a texture map. The map is addressed
+     * by its own id, independent of which sets it belongs to: deduplicated maps
+     * are shared across sets and have a single stored object.
+     *
+     * @param textureMapId texture map to download
+     * @return the presigned URL, the original file name, and the URL's expiry
+     */
+    public DownloadUrlResponse presignDownload(UUID textureMapId) {
+        TextureMap textureMap = textureMapRepository.findById(textureMapId)
+                .orElseThrow(() -> new ResourceNotFoundException("TextureMap", "id", textureMapId));
+
+        PresignedUrl presigned = storageService.presignedDownloadUrl(textureMap.getS3Key(), textureMap.getFileName());
+        return new DownloadUrlResponse(presigned.url(), textureMap.getFileName(), presigned.expiresAt());
     }
 
     /**
