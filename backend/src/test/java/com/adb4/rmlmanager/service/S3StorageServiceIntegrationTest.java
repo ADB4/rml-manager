@@ -2,6 +2,7 @@ package com.adb4.rmlmanager.service;
 
 import com.adb4.rmlmanager.config.S3Properties;
 import org.junit.jupiter.api.*;
+import org.springframework.http.ContentDisposition;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -21,6 +22,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -114,6 +116,37 @@ class S3StorageServiceIntegrationTest {
 
         assertEquals(200, response.statusCode());
         assertArrayEquals(content, response.body());
+    }
+
+    /**
+     * The download URL must carry a Content-Disposition override that survives
+     * file names needing escaping (spaces, non-ASCII), and report an expiry
+     * matching the configured TTL (5 minutes in this test's properties).
+     */
+    @Test
+    void presignedDownloadUrlServesAttachmentWithOriginalFileName() throws Exception {
+        String key = "geometry/chair-01/lod0/v1/stored-name.glb";
+        String fileName = "Chaise longue \u00e9t\u00e9.glb";
+        byte[] content = "download-bytes".getBytes(StandardCharsets.UTF_8);
+        storageService.put(key, new ByteArrayInputStream(content), content.length, "model/gltf-binary");
+
+        Instant before = Instant.now();
+        PresignedUrl presigned = storageService.presignedDownloadUrl(key, fileName);
+
+        assertFalse(presigned.expiresAt().isBefore(before.plus(Duration.ofMinutes(5)).minusSeconds(1)));
+        assertFalse(presigned.expiresAt().isAfter(Instant.now().plus(Duration.ofMinutes(5)).plusSeconds(1)));
+
+        HttpResponse<byte[]> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(presigned.url())).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray()
+        );
+
+        assertEquals(200, response.statusCode());
+        assertArrayEquals(content, response.body());
+        ContentDisposition disposition = ContentDisposition.parse(
+                response.headers().firstValue("Content-Disposition").orElseThrow());
+        assertTrue(disposition.isAttachment());
+        assertEquals(fileName, disposition.getFilename());
     }
 
     @Test

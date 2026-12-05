@@ -40,8 +40,8 @@ public class GeometryController {
 
         GeometryResponse response = geometryService.upload(lodId, fileType, meshPartId, file);
 
-        // Canonical resource URI. The matching GET (presigned download) arrives
-        // with KAN-23; the Location contract is stable regardless.
+        // Canonical resource URI. The presigned download is served from
+        // {location}/download by DownloadController.
         URI location = ucb.path("/api/geometries/{id}")
                 .buildAndExpand(response.id())
                 .toUri();
