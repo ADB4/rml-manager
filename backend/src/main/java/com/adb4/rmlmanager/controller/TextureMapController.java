@@ -1,5 +1,6 @@
 package com.adb4.rmlmanager.controller;
 
+import com.adb4.rmlmanager.dto.response.DownloadResponse;
 import com.adb4.rmlmanager.dto.response.TextureMapResponse;
 import com.adb4.rmlmanager.enums.TextureMapType;
 import com.adb4.rmlmanager.service.TextureMapService;
@@ -28,7 +29,7 @@ import java.util.UUID;
  * ({@code canEdit}) is layered on in KAN-27.
  */
 @RestController
-@RequestMapping("/api/texture-sets/{textureSetId}/maps")
+@RequestMapping("/api")
 public class TextureMapController {
 
     private final TextureMapService textureMapService;
@@ -37,7 +38,7 @@ public class TextureMapController {
         this.textureMapService = textureMapService;
     }
 
-    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(path = "/texture-sets/{textureSetId}/maps", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<TextureMapResponse> upload(
             @PathVariable UUID textureSetId,
             @RequestParam("type") TextureMapType type,
@@ -46,8 +47,7 @@ public class TextureMapController {
 
         TextureMapResponse response = textureMapService.upload(textureSetId, type, file);
 
-        // Canonical resource URI. The matching GET (presigned download) is
-        // future work; the Location contract is stable regardless.
+        // Canonical resource URI; the bytes are fetched via /download below.
         URI location = ucb.path("/api/texture-maps/{id}")
                 .buildAndExpand(response.id())
                 .toUri();
@@ -59,9 +59,15 @@ public class TextureMapController {
      * object remain, because either may be shared with other sets through
      * checksum deduplication.
      */
-    @DeleteMapping("/{textureMapId}")
+    @DeleteMapping("/texture-sets/{textureSetId}/maps/{textureMapId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void remove(@PathVariable UUID textureSetId, @PathVariable UUID textureMapId) {
         textureMapService.removeFromSet(textureSetId, textureMapId);
+    }
+
+    /** Presigned S3 URL for a texture map, addressed by id. */
+    @GetMapping("/texture-maps/{id}/download")
+    public DownloadResponse download(@PathVariable UUID id) {
+        return textureMapService.download(id);
     }
 }

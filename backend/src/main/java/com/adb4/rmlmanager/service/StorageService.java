@@ -1,5 +1,7 @@
 package com.adb4.rmlmanager.service;
 
+import com.adb4.rmlmanager.dto.response.DownloadResponse;
+
 import java.io.InputStream;
 import java.time.Duration;
 
@@ -32,6 +34,12 @@ public interface StorageService {
      * returns pre-signed URL with set expiration
      */
     String presignedGetUrl(String key, Duration expiration);
+
+    /**
+     * Presigned GET with the default expiration that makes the response an
+     * attachment named {@code fileName}, regardless of the object key.
+     */
+    DownloadResponse presignedDownload(String key, String fileName);
 
     /**
      * checks whether object at key exists

@@ -37,7 +37,7 @@ public class S3Properties {
     /**
      * Default expiration for presigned GET URLs.
      */
-    private Duration presignedUrlExpiration = Duration.ofHours(1);
+    private Duration presignedUrlExpiration = Duration.ofMinutes(15);
 
     /**
      * Optional static access key.  When both {@code accessKey} and

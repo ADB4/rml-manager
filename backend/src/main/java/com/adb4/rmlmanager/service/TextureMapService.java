@@ -1,6 +1,7 @@
 package com.adb4.rmlmanager.service;
 
 import com.adb4.rmlmanager.config.UploadProperties;
+import com.adb4.rmlmanager.dto.response.DownloadResponse;
 import com.adb4.rmlmanager.dto.response.TextureMapResponse;
 import com.adb4.rmlmanager.entity.TextureMap;
 import com.adb4.rmlmanager.entity.TextureSet;
@@ -129,6 +130,13 @@ public class TextureMapService {
                 .orElseThrow(() -> new ResourceNotFoundException("TextureMap", "id", textureMapId));
         // join row deleted by dirty checking at flush; the map row and object stay
         textureSet.getTextureMaps().remove(textureMap);
+    }
+
+    /** Presigned download for one texture map, independent of set membership. */
+    public DownloadResponse download(UUID id) {
+        TextureMap textureMap = textureMapRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("TextureMap", "id", id));
+        return storageService.presignedDownload(textureMap.getS3Key(), textureMap.getFileName());
     }
 
     /**
