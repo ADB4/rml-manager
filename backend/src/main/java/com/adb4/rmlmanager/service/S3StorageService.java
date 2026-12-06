@@ -1,16 +1,20 @@
 package com.adb4.rmlmanager.service;
 
 import com.adb4.rmlmanager.config.S3Properties;
+import com.adb4.rmlmanager.dto.response.DownloadResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.*;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 @Service
@@ -52,12 +56,31 @@ public class S3StorageService implements StorageService {
                 .bucket(properties.getBucket())
                 .key(key)
                 .build();
+        return presign(getRequest, expiration).url().toString();
+    }
 
+    @Override
+    public DownloadResponse presignedDownload(String key, String fileName) {
+        // ContentDisposition escapes quotes and adds an RFC 5987 filename* for non-ASCII names
+        String disposition = ContentDisposition.attachment()
+                .filename(fileName, StandardCharsets.UTF_8)
+                .build()
+                .toString();
+        GetObjectRequest getRequest = GetObjectRequest.builder()
+                .bucket(properties.getBucket())
+                .key(key)
+                .responseContentDisposition(disposition)
+                .build();
+        PresignedGetObjectRequest presigned = presign(getRequest, properties.getPresignedUrlExpiration());
+        return new DownloadResponse(presigned.url().toString(), presigned.expiration());
+    }
+
+    private PresignedGetObjectRequest presign(GetObjectRequest getRequest, Duration expiration) {
         GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
                 .signatureDuration(expiration)
                 .getObjectRequest(getRequest)
                 .build();
-        return s3Presigner.presignGetObject(presignRequest).url().toString();
+        return s3Presigner.presignGetObject(presignRequest);
     }
 
     @Override

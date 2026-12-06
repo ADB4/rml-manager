@@ -1,6 +1,7 @@
 package com.adb4.rmlmanager.service;
 
 import com.adb4.rmlmanager.config.UploadProperties;
+import com.adb4.rmlmanager.dto.response.DownloadResponse;
 import com.adb4.rmlmanager.dto.response.GeometryResponse;
 import com.adb4.rmlmanager.entity.Geometry;
 import com.adb4.rmlmanager.entity.Lod;
@@ -130,6 +131,16 @@ public class GeometryService {
         log.info("Stored geometry {} (lod={}, meshPart={}, type={}, v{}) at key {}",
                 saved.getId(), lod.getId(), meshPartId, fileType, nextVersion, key);
         return geometryMapper.toResponse(saved);
+    }
+
+    /**
+     * Presigned download for one geometry row. Any version is downloadable by
+     * id, not only the latest, because each version has its own object key.
+     */
+    public DownloadResponse download(UUID id) {
+        Geometry geometry = geometryRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Geometry", "id", id));
+        return storageService.presignedDownload(geometry.getS3Key(), geometry.getFileName());
     }
 
     private Lod resolveLod(UUID lodId) {

@@ -1,5 +1,6 @@
 package com.adb4.rmlmanager.controller;
 
+import com.adb4.rmlmanager.dto.response.DownloadResponse;
 import com.adb4.rmlmanager.dto.response.GeometryResponse;
 import com.adb4.rmlmanager.enums.GeometryFileType;
 import com.adb4.rmlmanager.service.GeometryService;
@@ -13,7 +14,7 @@ import java.net.URI;
 import java.util.UUID;
 
 /**
- * Geometry upload endpoint, nested under a LOD.
+ * Geometry upload (nested under a LOD) and presigned download (by geometry id).
  *
  * <p>Multipart form: a {@code file} part plus {@code fileType} and optional
  * {@code meshPartId} form fields. Authentication is required (enforced globally
@@ -21,7 +22,7 @@ import java.util.UUID;
  * Per-asset authorization ({@code canEdit}) is layered on in KAN-27.
  */
 @RestController
-@RequestMapping("/api/lods/{lodId}/geometries")
+@RequestMapping("/api")
 public class GeometryController {
 
     private final GeometryService geometryService;
@@ -30,7 +31,7 @@ public class GeometryController {
         this.geometryService = geometryService;
     }
 
-    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(path = "/lods/{lodId}/geometries", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<GeometryResponse> upload(
             @PathVariable UUID lodId,
             @RequestParam("fileType") GeometryFileType fileType,
@@ -40,11 +41,16 @@ public class GeometryController {
 
         GeometryResponse response = geometryService.upload(lodId, fileType, meshPartId, file);
 
-        // Canonical resource URI. The matching GET (presigned download) arrives
-        // with KAN-23; the Location contract is stable regardless.
+        // Canonical resource URI; the bytes are fetched via /download below.
         URI location = ucb.path("/api/geometries/{id}")
                 .buildAndExpand(response.id())
                 .toUri();
         return ResponseEntity.created(location).body(response);
+    }
+
+    /** Presigned S3 URL for any geometry version, addressed by id. */
+    @GetMapping("/geometries/{id}/download")
+    public DownloadResponse download(@PathVariable UUID id) {
+        return geometryService.download(id);
     }
 }

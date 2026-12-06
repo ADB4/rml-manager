@@ -1,5 +1,6 @@
 package com.adb4.rmlmanager.controller;
 
+import com.adb4.rmlmanager.dto.response.DownloadResponse;
 import com.adb4.rmlmanager.dto.response.TextureMapResponse;
 import com.adb4.rmlmanager.enums.TextureFileType;
 import com.adb4.rmlmanager.enums.TextureMapType;
@@ -21,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -32,6 +34,7 @@ import static org.springframework.restdocs.payload.PayloadDocumentation.*;
 import static org.springframework.restdocs.request.RequestDocumentation.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -198,6 +201,46 @@ class TextureMapControllerTest {
     @Test
     void remove_unauthenticated_returns401() throws Exception {
         mockMvc.perform(delete("/api/texture-sets/{textureSetId}/maps/{textureMapId}", SET_ID, MAP_ID))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // ---- GET /api/texture-maps/{id}/download ----
+
+    @Test
+    @WithMockUser
+    void download_returns200WithPresignedUrl() throws Exception {
+        String url = "http://localhost:9000/rml-assets/texture/chair-01/variant/oak/albedo/aaaa/albedo.png?X-Amz-Signature=abc";
+        when(textureMapService.download(MAP_ID))
+                .thenReturn(new DownloadResponse(url, Instant.parse("2026-12-05T12:15:00Z")));
+
+        mockMvc.perform(RestDocumentationRequestBuilders.get("/api/texture-maps/{id}/download", MAP_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.url").value(url))
+                .andExpect(jsonPath("$.expiresAt").value("2026-12-05T12:15:00Z"))
+                .andDo(document("texture-map-download",
+                        pathParameters(
+                                parameterWithName("id").description("Texture map identifier (UUID)")
+                        ),
+                        responseFields(
+                                fieldWithPath("url").description("Presigned S3 GET URL; the response is an attachment with the original file name"),
+                                fieldWithPath("expiresAt").description("Instant after which the URL stops working (storage.s3.presigned-url-expiration)")
+                        )));
+    }
+
+    @Test
+    @WithMockUser
+    void download_whenMapNotFound_returns404ProblemDetail() throws Exception {
+        when(textureMapService.download(MAP_ID))
+                .thenThrow(new ResourceNotFoundException("TextureMap", "id", MAP_ID));
+
+        mockMvc.perform(get("/api/texture-maps/{id}/download", MAP_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource Not Found"));
+    }
+
+    @Test
+    void download_unauthenticated_returns401() throws Exception {
+        mockMvc.perform(get("/api/texture-maps/{id}/download", MAP_ID))
                 .andExpect(status().isUnauthorized());
     }
 }

@@ -64,6 +64,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -222,6 +223,42 @@ class GeometryUploadIntegrationTest {
         assertTrue(storageService.exists(first.getS3Key()));
         assertTrue(storageService.exists(second.getS3Key()));
         assertNotEquals(first.getS3Key(), second.getS3Key());
+    }
+
+    /**
+     * KAN-23 round trip against MinIO: a non-latest version is downloadable by
+     * id, the presigned URL serves its exact bytes, and the response names the
+     * original file through the Content-Disposition override.
+     */
+    @Test
+    void downloadsNonLatestVersionViaPresignedUrl() throws Exception {
+        byte[] v1 = "glb-bytes-v1".getBytes(StandardCharsets.UTF_8);
+        String id1 = uploadBaked("chair.glb", v1);
+        uploadBaked("chair.glb", "glb-bytes-v2".getBytes(StandardCharsets.UTF_8));
+
+        MvcResult result = mockMvc.perform(get("/api/geometries/{id}/download", id1)
+                        .with(user(principal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresAt").exists())
+                .andReturn();
+        String url = JsonPath.read(result.getResponse().getContentAsString(), "$.url");
+
+        HttpResponse<byte[]> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+
+        assertEquals(200, response.statusCode());
+        assertArrayEquals(v1, response.body());
+        String disposition = response.headers().firstValue("Content-Disposition").orElseThrow();
+        assertTrue(disposition.startsWith("attachment; filename=\"chair.glb\""), disposition);
+    }
+
+    @Test
+    void downloadUnknownGeometryReturns404() throws Exception {
+        mockMvc.perform(get("/api/geometries/{id}/download", UUID.randomUUID())
+                        .with(user(principal)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource Not Found"));
     }
 
     @Test
